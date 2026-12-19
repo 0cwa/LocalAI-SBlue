@@ -552,6 +552,37 @@ source_production_function() {
   source <(/usr/bin/sed -n "/^${function_name}() {$/,/^}/p" "$source_file")
 }
 
+printf 'TLS container label checks\n'
+# shellcheck disable=SC2034,SC2329
+(
+  source_production_function "$repo_root/localai-podman-compose/install.sh" label_container_state
+  tls_state_dir="$scratch/label-state"
+  tls_config_dir="$tls_state_dir/caddy" tls_cache_dir="$tls_state_dir/cache"
+  tls_certs_dir="$tls_state_dir/certs" tls_app_home_dir="$tls_state_dir/home"
+  tls_storage_dir="$tls_state_dir/storage"
+  mkdir -p "$tls_state_dir"/{caddy,cache,certs,home,storage,data,config} "$scratch/label-bin" "$scratch/outside"
+  touch "$tls_config_dir/Caddyfile" "$scratch/outside/untouched"
+  ln -s "$scratch/outside" "$tls_config_dir/link"
+  selinuxenabled() { return 0; }
+  log() { :; }
+  die() { printf '%s\n' "$*" >&2; exit 1; }
+  export PATH="$scratch/label-bin:$PATH" LABEL_LOG="$scratch/labels"
+  cat >"$scratch/label-bin/chcon" <<'STUB'
+#!/usr/bin/env bash
+[[ "$1 $2 $3 $4" == '-h -t container_file_t --' ]] || exit 2
+shift 4
+printf '%s\n' "$@" >>"$LABEL_LOG"
+exit "${LABEL_STATUS:-0}"
+STUB
+  chmod +x "$scratch/label-bin/chcon"
+  label_container_state
+  grep -Fxq "$tls_config_dir/Caddyfile" "$LABEL_LOG" || fail "Caddyfile was skipped"
+  if grep -q '/untouched$' "$LABEL_LOG"; then fail "followed a directory symlink"; fi
+  export LABEL_STATUS=1
+  if (label_container_state) 2>"$scratch/label-error"; then fail "ignored a label failure"; fi
+  grep -q 'Could not label the mounted TLS directories' "$scratch/label-error"
+)
+
 printf 'Private rootless Podman storage ancestry checks\n'
 (
   source_production_function "$repo_root/secureblue-localai-install/install.sh" ensure_private_rootless_storage_ancestry
@@ -1979,6 +2010,13 @@ exec /usr/bin/env -i \
 EOF
 chmod 0755 "$scratch/bin/run0" "$scratch/probe.sh"
 cp "$repo_root/config/localai.conf.example" "$scratch/config-for-install"
+# The installed canonical config takes precedence over LOCALAI_CONFIG_FILE.
+# Keep the elevation probe independent of the host's installed version.
+{
+  printf 'source %q\n' "$repo_root/lib/installer_safety.sh"
+  printf 'LOCALAI_INSTALLER_CONFIG_DEST=%q\n' "$scratch/absent-canonical.conf"
+} >"$scratch/probe-safety.sh"
+LOCALAI_INSTALLER_SAFETY_LIB="$scratch/probe-safety.sh" \
 PATH="$scratch/bin:/usr/bin:/bin" \
 LOCALAI_CONFIG_FILE="$scratch/config-for-install" \
 LOCALAI_STATE_DIR="$synthetic_state_root" \
