@@ -121,6 +121,19 @@ localai_installer_validate_managed_path() {
   fi
 }
 
+# Rootless Podman may map a container UID onto the volume's _data directory.
+# Never apply this exception to a parent or a different inspected mountpoint.
+localai_installer_volume_owner_allowed() {
+  local path="$1" volume_root="$2" volume="$3" uid="$4" owner="$5" account
+  [[ -n "$volume_root" && -n "$volume" && "$path" == "$volume_root/$volume/_data" ]] || return 1
+  account="$(/usr/bin/getent passwd "$uid")" || return 1
+  /usr/bin/awk -F: -v user="${account%%:*}" -v uid="$uid" -v owner="$owner" '
+    ($1 == user || $1 == uid) && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ &&
+    owner + 0 >= $2 + 0 && owner + 0 < $2 + $3 { found = 1; exit }
+    END { exit !found }
+  ' /etc/subuid
+}
+
 # Check an existing path chain before install/chown/rm. Existing parent
 # directories must be root- or service-owned, and no component may be a link.
 localai_installer_check_directory_chain() {
@@ -150,7 +163,8 @@ localai_installer_check_directory_chain() {
           localai_installer_error "$label parent is owned by unexpected UID $owner: $current"
           return 1
         fi
-      elif [[ "$owner" != 0 && "$owner" != "$expected_uid" ]]; then
+      elif [[ "$owner" != 0 && "$owner" != "$expected_uid" ]] &&
+           ! localai_installer_volume_owner_allowed "$current" "${4:-}" "${5:-}" "$expected_uid" "$owner"; then
         localai_installer_error "$label already exists with unexpected UID $owner: $current"
         return 1
       fi
@@ -881,7 +895,8 @@ print(path)
             return 1
           }
           localai_installer_validate_managed_path "$volume_path" "legacy backend volume path" || return 1
-          localai_installer_check_directory_chain "$volume_path" "legacy backend volume path" "$expected_uid" || return 1
+          localai_installer_check_directory_chain "$volume_path" "legacy backend volume path" "$expected_uid" \
+            "$expected_state_dir/.local/share/containers/storage/volumes" "$volume" || return 1
           entries="$(/usr/bin/find -P "$volume_path" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" || {
             localai_installer_error "could not read container $name /backends volume contents"
             return 1
