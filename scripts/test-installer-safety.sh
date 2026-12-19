@@ -381,6 +381,30 @@ EOF
   [[ "$LOCALAI_TLS_PUBLIC_PORT" == 9444 ]] || exit 1
 ) || fail "canonical TLS environment keys did not win over legacy aliases"
 
+printf 'Rootless volume ownership checks\n'
+(
+  # Exercise the production lookup against fixture ranges, never host allocations.
+  uid="$(id -u)"
+  printf '%s:1310720:65536\n%s:1500000:1\nother-account:2000000:100\n' "$(id -un)" "$uid" >"$scratch/subuid"
+  # shellcheck disable=SC1090,SC2016
+  source <(sed -n '/^localai_installer_volume_owner_allowed() {$/,/^}/{
+    s|/etc/subuid|"$scratch/subuid"|
+    p
+  }' "$repo_root/lib/installer_safety.sh")
+  root=/var/lib/localai/.local/share/containers/storage/volumes
+  path="$root/test/_data"
+  localai_installer_volume_owner_allowed "$path" "$root" test "$uid" 1310720
+  localai_installer_volume_owner_allowed "$path" "$root" test "$uid" 1376255
+  localai_installer_volume_owner_allowed "$path" "$root" test "$uid" 1500000
+  for owner in 1310719 1376256 2000000; do
+    expect_reject "unassigned owner $owner" localai_installer_volume_owner_allowed "$path" "$root" test "$uid" "$owner"
+  done
+  for invalid in "$root/test" "$root/other/_data" "$path/nested" "/other/test/_data"; do
+    expect_reject "unexpected mount $invalid" localai_installer_volume_owner_allowed "$invalid" "$root" test "$uid" 1310720
+  done
+  expect_reject ordinary-path localai_installer_volume_owner_allowed "$path" "" "" "$uid" 1310720
+)
+
 printf 'Backend volume preflight checks with multiple mounts\n'
 (
   # The test scratch directory is under /var/home, which production correctly
@@ -395,7 +419,7 @@ printf 'Backend volume preflight checks with multiple mounts\n'
       -- "$repo_root/lib/installer_safety.sh" "$@"
   }
   localai_installer_check_directory_chain() {
-    if [[ "$#" == 3 && "$2" == "legacy backend volume path" && "$3" == "$(id -u)" ]] && is_registered_synthetic_root backend_volume "$1"; then
+    if [[ "$#" == 5 && "$2" == "legacy backend volume path" && "$3" == "$(id -u)" ]] && is_registered_synthetic_root backend_volume "$1"; then
       return 0
     fi
     /usr/bin/bash -c 'source "$1"; shift; localai_installer_check_directory_chain "$@"' \
