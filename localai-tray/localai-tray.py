@@ -30,7 +30,8 @@ from adapter import (
 )
 
 
-COMMAND_TIMEOUT_MS = 15_000
+STATUS_TIMEOUT_MS = 15_000
+CONTROL_TIMEOUT_MS = 120_000
 
 
 class ServiceController(QObject):
@@ -52,6 +53,10 @@ class ServiceController(QObject):
     def busy(self) -> bool:
         return self._process is not None
 
+    @property
+    def polling(self) -> bool:
+        return self._operation == "status"
+
     def run(self, operation: str) -> bool:
         if self.busy:
             return False
@@ -67,7 +72,7 @@ class ServiceController(QObject):
             self._finish(False, None, "Unsupported LocalAI control action.")
             return False
         process.start(self.control, args)
-        self._timer.start(COMMAND_TIMEOUT_MS)
+        self._timer.start(CONTROL_TIMEOUT_MS if operation in {"start", "stop", "restart"} else STATUS_TIMEOUT_MS)
         return True
 
     def _finish(self, ok: bool, status: object, output: str) -> None:
@@ -78,6 +83,8 @@ class ServiceController(QObject):
         operation = self._operation
         self._process = None
         self._operation = ""
+        process.finished.disconnect(self._finished)
+        process.errorOccurred.disconnect(self._error)
         process.deleteLater()
         self.finished.emit(operation, ok, status, output.strip())
 
@@ -124,6 +131,8 @@ class LocalAITray(QSystemTrayIcon):
         self.setToolTip("LocalAI")
         self._app = app
         self._start_requested = start_requested
+        self._pending_stop = False
+        self._quit_after_stop = False
         self._status: dict[str, object] | None = None
         self._controller = ServiceController(self)
         self._controller.finished.connect(self._command_finished)
@@ -219,12 +228,15 @@ class LocalAITray(QSystemTrayIcon):
             self._start_requested = False
 
     def stop_service(self) -> None:
-        self._controller.run("stop")
+        self._start_requested = False
+        if self._controller.polling:
+            self._pending_stop = True
+        else:
+            self._controller.run("stop")
 
     def quit_and_stop(self) -> None:
-        if self._controller.busy:
+        if self._controller.busy and not self._controller.polling:
             return
-        self._start_requested = False
         self._quit_after_stop = True
         self.stop_service()
 
@@ -283,6 +295,10 @@ class LocalAITray(QSystemTrayIcon):
         if operation == "status":
             parsed = status if isinstance(status, dict) else None
             self._set_status(parsed)
+            if self._pending_stop:
+                self._pending_stop = False
+                self.stop_service()
+                return
             if self._start_requested and parsed is not None:
                 self._start_requested = False
                 if should_start_after_status(True, parsed):
@@ -291,9 +307,13 @@ class LocalAITray(QSystemTrayIcon):
         if operation == "doctor":
             self._show_information("LocalAI endpoint health", output)
             return
-        if ok:
-            if operation == "stop" and getattr(self, "_quit_after_stop", False):
+        if operation == "stop":
+            quit_after_stop = self._quit_after_stop
+            self._quit_after_stop = False
+            if ok and quit_after_stop:
                 self._app.quit()
+                return
+        if ok:
             self.refresh()
             return
         self._set_status(self._status)
