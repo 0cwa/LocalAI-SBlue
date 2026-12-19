@@ -22,6 +22,7 @@ MENU_STRUCTURE = (
     "start",
     "stop",
     None,
+    "rocm",
     "quit_stop",
     "exit",
 )
@@ -52,7 +53,7 @@ _LOGS_WAIT_SCRIPT = (
 
 
 def command_args(action: str) -> list[str]:
-    allowed = {"start", "stop", "restart", "status", "doctor"}
+    allowed = {"start", "stop", "restart", "status", "doctor", "rocm-on", "rocm-off"}
     if action not in allowed:
         raise ValueError(f"unsupported LocalAI action: {action}")
     return ["status", "--json", "--health"] if action == "status" else [action]
@@ -79,6 +80,9 @@ def parse_status(payload: str) -> dict[str, object]:
             if not isinstance(state, str) or state not in {"ready", "untrusted", "not_ready", "unreachable"}:
                 raise ValueError("invalid LocalAI readiness state")
             result[key] = state
+    rocm = value.get("rocm_access", "unavailable")
+    if rocm in ("on", "off", "unavailable"):
+        result["rocm_access"] = rocm
     return result
 
 

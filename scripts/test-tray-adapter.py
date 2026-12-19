@@ -13,6 +13,8 @@ spec.loader.exec_module(adapter)
 
 assert adapter.command_args("status") == ["status", "--json", "--health"]
 assert adapter.command_args("start") == ["start"]
+assert adapter.command_args("rocm-on") == ["rocm-on"]
+assert adapter.command_args("rocm-off") == ["rocm-off"]
 assert adapter.command_args("doctor") == ["doctor"]
 try:
     adapter.command_args("systemctl")
@@ -88,12 +90,12 @@ assert "localai.example.test" not in adapter.doctor_summary(
 # The visible menu is built directly from this headless-tested structure.
 assert adapter.MENU_STRUCTURE == (
     "status", "manager_help", None, "doctor", "open_endpoint", "copy_endpoint",
-    None, "backend_logs", "tls_logs", None, "start", "stop", None, "quit_stop", "exit",
+    None, "backend_logs", "tls_logs", None, "start", "stop", None, "rocm", "quit_stop", "exit",
 )
 menu_action_ids = {name: name for name in adapter.MENU_STRUCTURE if name is not None}
 assert adapter.menu_entries(menu_action_ids) == (
     "status", "manager_help", None, "doctor", "open_endpoint", "copy_endpoint",
-    None, "backend_logs", "tls_logs", None, "start", "stop", None, "quit_stop", "exit",
+    None, "backend_logs", "tls_logs", None, "start", "stop", None, "rocm", "quit_stop", "exit",
 )
 assert adapter.parse_start_requested([]) is False
 assert adapter.parse_start_requested(["--start"]) is True

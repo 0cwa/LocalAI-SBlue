@@ -72,7 +72,7 @@ class ServiceController(QObject):
             self._finish(False, None, "Unsupported LocalAI control action.")
             return False
         process.start(self.control, args)
-        self._timer.start(CONTROL_TIMEOUT_MS if operation in {"start", "stop", "restart"} else STATUS_TIMEOUT_MS)
+        self._timer.start(CONTROL_TIMEOUT_MS if operation in {"start", "stop", "restart", "rocm-on", "rocm-off"} else STATUS_TIMEOUT_MS)
         return True
 
     def _finish(self, ok: bool, status: object, output: str) -> None:
@@ -156,6 +156,9 @@ class LocalAITray(QSystemTrayIcon):
         self._start_action.triggered.connect(self.start_service)
         self._stop_action = QAction("Stop LocalAI stack", self)
         self._stop_action.triggered.connect(self.stop_service)
+        self._rocm_action = QAction("LocalAI ROCm access: unavailable", self)
+        self._rocm_action.setEnabled(False)
+        self._rocm_action.triggered.connect(self.toggle_rocm_access)
         self._quit_stop_action = QAction("Quit and stop LocalAI stack", self)
         self._quit_stop_action.triggered.connect(self.quit_and_stop)
         self._exit_action = QAction("Exit tray (leave services running)", self)
@@ -172,6 +175,7 @@ class LocalAITray(QSystemTrayIcon):
             "tls_logs": self._tls_logs_action,
             "start": self._start_action,
             "stop": self._stop_action,
+            "rocm": self._rocm_action,
             "quit_stop": self._quit_stop_action,
             "exit": self._exit_action,
         }
@@ -218,6 +222,15 @@ class LocalAITray(QSystemTrayIcon):
         self._start_action.setEnabled(not self._controller.busy and not reachable)
         self._stop_action.setEnabled(not self._controller.busy and status is not None)
         self._quit_stop_action.setEnabled(not self._controller.busy)
+
+        rocm = (status or {}).get("rocm_access", "unavailable")
+        self._rocm_action.setText(f"LocalAI ROCm access: {rocm}")
+        self._rocm_action.setEnabled(not self._controller.busy and rocm in ("on", "off"))
+
+    def toggle_rocm_access(self) -> None:
+        state = (self._status or {}).get("rocm_access")
+        if state in ("on", "off") and self._controller.run("rocm-off" if state == "on" else "rocm-on"):
+            self._rocm_action.setEnabled(False)
 
     def refresh(self) -> None:
         if not self._controller.busy:
