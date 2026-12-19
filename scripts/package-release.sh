@@ -57,6 +57,7 @@ manifest=(
   secureblue-localai-install/install.sh
   secureblue-localai-install/uninstall.sh
   secureblue-localai-install/localai.service.in
+  secureblue-localai-install/localai-rocm.cil
   secureblue-localai-install/start-localai.sh
   secureblue-localai-install/stop-localai.sh
   secureblue-localai-install/status-localai.sh

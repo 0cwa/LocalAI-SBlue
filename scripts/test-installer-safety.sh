@@ -599,6 +599,37 @@ source_production_function() {
   source <(/usr/bin/sed -n "/^${function_name}() {$/,/^}/p" "$source_file")
 }
 
+printf 'Optional ROCm policy installation checks\n'
+# shellcheck disable=SC2034,SC2329
+(
+  script_dir="$repo_root/secureblue-localai-install"
+  # Substitute host probes and policy tools without changing the host.
+  # shellcheck disable=SC1090
+  source <(sed -n '/^install_rocm_policy() {$/,/^}/{
+    s|/dev/kfd|/dev/null|g
+    s|/usr/share/udica/templates/base_container.cil|/dev/null|g
+    s|/usr/bin/selinuxenabled|true|g
+    s|/usr/bin/getsebool|mock_boolean|g
+    s|/usr/bin/semodule|mock_install|g
+    p
+  }' "$script_dir/install.sh")
+  die() { exit 1; }
+  mock_boolean() { [[ "$1" == localai_rocm_map && -e "$scratch/policy-installed" ]]; }
+  mock_install() {
+    [[ "$*" == "-i /dev/null $script_dir/localai-rocm.cil" ]] || exit 1
+    grep -Fxq '(boolean localai_rocm_map false)' "$3" || exit 1
+    echo installed >>"$scratch/policy-installed"
+  }
+  enable_rocm_access_control=0 install_service=1
+  install_rocm_policy
+  [[ ! -e "$scratch/policy-installed" ]] || exit 1
+  enable_rocm_access_control=1
+  if (install_service=0; install_rocm_policy); then exit 1; fi
+  install_rocm_policy
+  install_rocm_policy
+  [[ "$(cat "$scratch/policy-installed")" == installed ]]
+)
+
 printf 'TLS container label checks\n'
 # shellcheck disable=SC2034,SC2329
 (

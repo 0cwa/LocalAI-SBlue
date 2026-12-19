@@ -222,8 +222,13 @@ The installed controller also checks for `ca.crt` beside `localaictl` when
 On AMD hosts with the optional LocalAI SELinux policy already installed,
 the installer keeps the `localai_rocm.process` label when passing through
 `/dev/kfd`. The tray and `localaictl rocm-on` or `localaictl rocm-off`
-change the runtime `localai_rocm_map` boolean. The installer does not install
-the policy or enable access. The switch is disabled if the boolean is unavailable.
+change the runtime `localai_rocm_map` boolean. The switch is disabled if the boolean is unavailable.
+
+To install the policy on an AMD host with SELinux, the Udica base container
+template and `/dev/kfd`, pass `--rocm-access-control` to
+`secureblue-localai-install/install.sh`. This installs a system SELinux module
+with device mapping off by default. Existing settings are preserved. Ordinary
+installs skip policy installation. Uninstalling LocalAI leaves the module in place.
 
 From a repository checkout:
 

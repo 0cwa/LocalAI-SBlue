@@ -41,6 +41,7 @@ install_service=1
 start_service=1
 assume_yes=0
 enable_container_userns=0
+enable_rocm_access_control=0
 service_user_created=0
 existing_service_unit=0
 existing_service_active=0
@@ -60,6 +61,8 @@ Options:
   --no-start        Install the service but do not enable or start it.
   --enable-container-userns
                     Enable secureblue container-domain user namespaces if needed.
+  --rocm-access-control
+                    Install the optional LocalAI SELinux policy for AMD GPUs.
   -h, --help        Show this help.
 
 Environment:
@@ -462,6 +465,19 @@ ensure_subids() {
   subid_line /etc/subgid
 }
 
+install_rocm_policy() {
+  local template=/usr/share/udica/templates/base_container.cil
+  [[ "$enable_rocm_access_control" == 1 ]] || return 0
+  [[ "$install_service" == 1 && -c /dev/kfd ]] || die "ROCm access control requires the LocalAI service and /dev/kfd."
+  /usr/bin/selinuxenabled || die "ROCm access control requires SELinux."
+  if /usr/bin/getsebool localai_rocm_map >/dev/null 2>&1; then
+    return 0
+  fi
+  [[ -r "$template" ]] || die "Install the Udica base container template first."
+  /usr/bin/semodule -i "$template" "$script_dir/localai-rocm.cil" || die "Could not install the LocalAI ROCm policy."
+  /usr/bin/getsebool localai_rocm_map >/dev/null || die "The LocalAI ROCm policy did not provide localai_rocm_map."
+}
+
 ensure_gpu_groups() {
   local groups=()
   if getent group render >/dev/null; then
@@ -747,6 +763,9 @@ while [[ "$#" -gt 0 ]]; do
     --no-start)
       start_service=0
       ;;
+    --rocm-access-control)
+      enable_rocm_access_control=1
+      ;;
     --enable-container-userns)
       enable_container_userns=1
       ;;
@@ -827,6 +846,7 @@ if [[ "$LOCALAI_BIND_HOST" != 127.0.0.1 && "$LOCALAI_BIND_HOST" != ::1 ]]; then
   /usr/bin/python3 "$repo_root/lib/bootstrap_guard.py" "$LOCALAI_DATA_PATH/database.db" || die "Complete the first administrator bootstrap on loopback before configuring a public backend."
 fi
 
+install_rocm_policy
 log "Installing from LocalAI assets: $asset_dir"
 ensure_service_user
 ensure_private_rootless_storage_ancestry

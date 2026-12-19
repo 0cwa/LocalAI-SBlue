@@ -1,0 +1,7 @@
+(boolean localai_rocm_map false)
+(block localai_rocm
+    (blockinherit container)
+    (typeattributeset container_net_domain (process))
+    (typeattributeset sandbox_net_domain (process))
+    (booleanif localai_rocm_map
+        (true (allow process hsa_device_t (chr_file (map))))))
