@@ -1979,6 +1979,13 @@ exec /usr/bin/env -i \
 EOF
 chmod 0755 "$scratch/bin/run0" "$scratch/probe.sh"
 cp "$repo_root/config/localai.conf.example" "$scratch/config-for-install"
+# The installed canonical config takes precedence over LOCALAI_CONFIG_FILE.
+# Keep the elevation probe independent of the host's installed version.
+{
+  printf 'source %q\n' "$repo_root/lib/installer_safety.sh"
+  printf 'LOCALAI_INSTALLER_CONFIG_DEST=%q\n' "$scratch/absent-canonical.conf"
+} >"$scratch/probe-safety.sh"
+LOCALAI_INSTALLER_SAFETY_LIB="$scratch/probe-safety.sh" \
 PATH="$scratch/bin:/usr/bin:/bin" \
 LOCALAI_CONFIG_FILE="$scratch/config-for-install" \
 LOCALAI_STATE_DIR="$synthetic_state_root" \
