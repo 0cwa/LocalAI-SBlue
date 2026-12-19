@@ -88,6 +88,7 @@ bash scripts/test-render-config.sh
 
 printf 'Writable runtime path checks\n'
 bash scripts/test-runtime-paths.sh
+bash scripts/test-gufo-diagnose.sh
 
 printf 'Mocked writable runtime probe checks\n'
 bash scripts/test-runtime-writable-probe.sh

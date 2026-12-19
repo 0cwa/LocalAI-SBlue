@@ -51,6 +51,7 @@ manifest=(
   localai/localai.lock
   localai/localai-containers-policy.json
   localai/localai-tls-containers-policy.json
+  localai/gufo-diagnose.sh
   localai/inspect-runtime-state.sh
   localai/probe-container-writable-paths.sh
   localai/test.sh
@@ -101,6 +102,7 @@ manifest=(
   scripts/test-tray-install.sh
   scripts/test-uninstall-config.sh
   scripts/test-installer-safety.sh
+  scripts/test-gufo-diagnose.sh
   scripts/test-runtime-paths.sh
   scripts/test-runtime-writable-probe.sh
   scripts/test-package-relocation.sh
