@@ -558,7 +558,7 @@ label_container_state() {
       "$tls_storage_dir" \
       "$tls_state_dir/data" \
       "$tls_state_dir/config" \
-      -xdev -exec "$(command -v chcon)" -h -t container_file_t -- {} +
+      -xdev -exec "$(command -v chcon)" -h -t container_file_t -- {} + || die "Could not label the mounted TLS directories."
   else
     log "SELinux is not enabled; skipping container volume relabel."
   fi
