@@ -769,6 +769,16 @@ readiness() {
   fi
 }
 
+rocm_access() {
+  local state
+  state="$(/usr/bin/getsebool localai_rocm_map 2>/dev/null)" || state=
+  case "$state" in
+    'localai_rocm_map --> on') printf 'on' ;;
+    'localai_rocm_map --> off') printf 'off' ;;
+    *) printf 'unavailable' ;;
+  esac
+}
+
 status() {
   local backend tls socket endpoint tls_configured backend_health endpoint_health health_json=""
   backend="$(backend_state)"
@@ -786,6 +796,7 @@ status() {
     endpoint_health="$backend_health"
     [[ "$tls_configured" == false ]] || endpoint_health="$(readiness "$endpoint")"
     printf -v health_json ',"backend_health":"%s","endpoint_health":"%s"' "$backend_health" "$endpoint_health"
+    health_json+=',"rocm_access":"'$(rocm_access)'"'
   fi
   if [[ "$backend" == unknown || "$tls" == unknown || "$socket" == unknown ]]; then
     if [[ "$status_elevated" == 1 ]]; then
@@ -847,6 +858,8 @@ doctor() {
   if [[ "$url" == https://* ]]; then
     if [[ -n "${LOCALAI_DOCTOR_CACERT:-}" ]]; then
       curl_args+=(--cacert "$LOCALAI_DOCTOR_CACERT")
+    elif [[ -f "$script_dir/ca.crt" ]]; then
+      curl_args+=(--cacert "$script_dir/ca.crt")
     elif [[ "${LOCALAI_DOCTOR_INSECURE:-false}" == true ]]; then
       curl_args+=(--insecure)
     else
@@ -1585,6 +1598,12 @@ while [[ "$#" -gt 0 ]]; do
       shift
       [[ "$#" == 0 ]] || die "stop accepts no arguments"
       control_stack stop
+      exit $?
+      ;;
+    rocm-on|rocm-off)
+      [[ "$#" == 1 ]] || die "ROCm toggle accepts no arguments"
+      [[ "$(rocm_access)" != unavailable ]] || die "The LocalAI-only ROCm policy is not installed."
+      run_or_dry "$run0_bin" --pipe /usr/sbin/setsebool localai_rocm_map "${1#rocm-}"
       exit $?
       ;;
     restart)

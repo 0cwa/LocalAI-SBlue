@@ -678,6 +678,10 @@ install_systemd_service() {
   fi
   if [[ -e /dev/kfd ]]; then
     gpu_device_args+=" --device=/dev/kfd"
+    # Preserve the optional, already-installed LocalAI device policy.
+    if /usr/bin/getsebool localai_rocm_map >/dev/null 2>&1; then
+      gpu_device_args+=" --security-opt=label=type:localai_rocm.process"
+    fi
   else
     log "/dev/kfd not found; generated service will not pass AMD KFD."
   fi
