@@ -46,4 +46,13 @@ with patch.object(module["QProcess"], "start") as launch:
         controller._finish(True, None, "")
         quit_app.assert_not_called()
 
+    assert not tray._rocm_action.isEnabled()
+    for state, command in (("off", "rocm-on"), ("on", "rocm-off")):
+        controller._finish(True, {"endpoint": "https://localhost", "rocm_access": state}, "")
+        assert tray._rocm_action.isEnabled()
+        tray._rocm_action.trigger()
+        assert launch.call_args.args[-1] == [command]
+        assert not tray._rocm_action.isEnabled()
+        controller._finish(True, None, "")
+
 print("Tray control tests passed")

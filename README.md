@@ -214,7 +214,16 @@ LOCALAI_DOCTOR_CACERT=/var/lib/localai-tls/caddy/pki/authorities/local/root.crt 
 `doctor` uses normal certificate verification by default. The
 `LOCALAI_DOCTOR_INSECURE=true` option is for a temporary diagnostic only.
 
+The installed controller also checks for `ca.crt` beside `localaictl` when
+`LOCALAI_DOCTOR_CACERT` is unset. This does not change system trust.
+
 ## Service control and tray
+
+On AMD hosts with the optional LocalAI SELinux policy already installed,
+the installer keeps the `localai_rocm.process` label when passing through
+`/dev/kfd`. The tray and `localaictl rocm-on` or `localaictl rocm-off`
+change the runtime `localai_rocm_map` boolean. The installer does not install
+the policy or enable access. The switch is disabled if the boolean is unavailable.
 
 From a repository checkout:
 

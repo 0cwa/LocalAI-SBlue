@@ -117,4 +117,44 @@ status="$("$install_dir"/localaictl status --json --elevated)"
 [[ "$status" == *'"backend":"active"'* ]]
 rg -q -F "run0 -i $tmp_dir/systemctl --no-ask-password --user --machine=localai@.host is-active localai.service" "$LOCALAI_SYSTEMCTL_LOG"
 
+# Exercise the installed CA fallback without contacting a real endpoint.
+cat >"$tmp_dir/curl" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >"$LOCALAI_CURL_LOG"
+printf '200'
+EOF
+chmod 0755 "$tmp_dir/curl"
+export LOCALAI_CURL_BIN="$tmp_dir/curl" LOCALAI_CURL_LOG="$tmp_dir/curl.log"
+touch "$install_dir/ca.crt" "$tmp_dir/override.crt"
+"$install_dir/localaictl" doctor >/dev/null
+grep -Fxq -- "$install_dir/ca.crt" "$LOCALAI_CURL_LOG"
+LOCALAI_DOCTOR_CACERT="$tmp_dir/override.crt" "$install_dir/localaictl" doctor >/dev/null
+grep -Fxq -- "$tmp_dir/override.crt" "$LOCALAI_CURL_LOG"
+if grep -Fxq -- "$install_dir/ca.crt" "$LOCALAI_CURL_LOG"; then exit 1; fi
+
+# Never change host SELinux policy. Only record the proposed elevated command.
+cat >"$tmp_dir/record" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >"$LOCALAI_SYSTEMCTL_LOG"
+EOF
+cat >"$tmp_dir/getsebool" <<'EOF'
+#!/usr/bin/env bash
+[[ "$1" == localai_rocm_map ]] || exit 1
+printf 'localai_rocm_map --> off\n'
+EOF
+chmod 0755 "$tmp_dir/record" "$tmp_dir/getsebool"
+export LOCALAI_RUN0_BIN="$tmp_dir/record"
+sed -i "s|/usr/bin/getsebool|$tmp_dir/getsebool|g" "$install_dir/localaictl"
+status="$("$install_dir/localaictl" status --json --health)"
+[[ "$status" == *'"rocm_access":"off"'* ]]
+for state in on off; do
+  "$install_dir/localaictl" "rocm-$state"
+  printf '%s\n' --pipe /usr/sbin/setsebool localai_rocm_map "$state" | cmp - "$LOCALAI_SYSTEMCTL_LOG"
+done
+: >"$LOCALAI_SYSTEMCTL_LOG"
+if "$install_dir/localaictl" rocm-on extra 2>/dev/null; then exit 1; fi
+rm "$tmp_dir/getsebool"
+if "$install_dir/localaictl" rocm-on 2>/dev/null; then exit 1; fi
+[[ ! -s "$LOCALAI_SYSTEMCTL_LOG" ]]
+
 printf 'installed-copy tests passed\n'
