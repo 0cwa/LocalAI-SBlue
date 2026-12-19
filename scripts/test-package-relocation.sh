@@ -67,6 +67,7 @@ required = {
     f"{package_name}/secureblue-localai-install/localai-rocm.cil",
     f"{package_name}/lib/tls_compose_render.sh",
     f"{package_name}/localai/inspect-runtime-state.sh",
+    f"{package_name}/localai/gufo-diagnose.sh",
     f"{package_name}/localai/probe-container-writable-paths.sh",
     f"{package_name}/scripts/test-package-relocation.sh",
     f"{package_name}/scripts/test-tray-install.sh",

@@ -323,6 +323,23 @@ The TLS provider requires `podman compose`, not only `podman`:
 podman compose version
 ```
 
+### Optional AMD diagnostics with Gufo
+
+On x86_64, run `localai/gufo-diagnose.sh` as a regular user with local
+rootless Podman, access to the AMD devices and the LocalAI ROCm SELinux
+switch already on. The script leaves the switch unchanged. It tests the
+calling user's access, which may differ from the service account's.
+
+The script uses a pinned Gufo 0.43.0 manifest digest. Add `--pull` to
+download a missing image under the host's normal Podman trust policy.
+A digest identifies the image contents without authenticating the publisher.
+If the policy refuses the image, the diagnostic stops.
+
+With multiple AMD GPUs, use `--device /dev/dri/renderD129` with a node
+from the reported list. The container gets that render node and the shared
+`/dev/kfd` device. It runs offline with a read-only root filesystem and
+no LocalAI model or state mounts.
+
 ## Backup, upgrade, and rollback
 
 The backend installer labels containers with the LocalAI role, configured
