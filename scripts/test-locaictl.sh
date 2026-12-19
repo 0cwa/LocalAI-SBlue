@@ -65,6 +65,8 @@ while [[ "$#" -gt 0 ]]; do
   esac
 done
 if [[ "${1:-}" == /usr/bin/bash && "${2:-}" == -c && "${4:-}" == localaictl-lifecycle ]]; then
+  # Keep empty TLS/socket arguments in their original positions.
+  [[ $# == 15 && ( "${10}" == start || "${10}" == stop ) ]] || exit 95
   script="$3"
   shift 5
   exec /usr/bin/bash -c "$script" localaictl-lifecycle "${LOCALAI_FAKE_CONTROL_PYTHON:?}" "$@"
@@ -585,7 +587,7 @@ rg -q '"endpoint":"https://localhost"' "$tmp_dir/legacy-tls-status"
 : >"$tmp_dir/commands"
 "$repo_root/bin/localaictl" start
 "$repo_root/bin/localaictl" stop
-[[ "$(rg -c '^run0 -i /usr/bin/bash -c ' "$tmp_dir/commands")" == 2 ]]
+[[ "$(rg -c '^run0 --pipe /usr/bin/bash -c ' "$tmp_dir/commands")" == 2 ]]
 [[ -s "$tmp_dir/audit/$(date +%Y-%m-%d).jsonl" ]]
 rg -q '"config_hash":"' "$tmp_dir/audit/$(date +%Y-%m-%d).jsonl"
 

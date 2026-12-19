@@ -545,10 +545,17 @@ control_stack() {
     [[ -z "$socket_unit" ]] || actions="socket-stop,$actions"
   fi
 
-  # Authenticate once. The elevated shell runs only the fixed service actions
-  # below and receives unit names as arguments, never as shell source.
+  # A login shell reparses bash -c and loses empty optional arguments.
+  # Pass the script and its arguments directly through run0 instead.
+  local -a elevation=()
+  if ! is_effectively_root; then
+    elevation=("$run0_bin" --pipe)
+    if [[ "${LOCALAI_ACCEPTANCE_DIAGNOSTIC:-}" == 1 ]]; then
+      elevation+=(/usr/bin/env LOCALAI_ACCEPTANCE_DIAGNOSTIC=1)
+    fi
+  fi
   # shellcheck disable=SC2016
-  if run_or_dry run_elevated /usr/bin/bash -c '
+  if run_or_dry "${elevation[@]}" /usr/bin/bash -c '
     python_bin=$1 backup_helper=$2 auth=$3 database=$4 systemctl_bin=$5
     action=$6 backend_user=$7 tls_user=$8 tls_unit=$9 socket_unit=${10} forward_unit=${11}
     if [[ "$action" == start ]]; then
