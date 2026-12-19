@@ -21,6 +21,17 @@ if ! /usr/bin/python3 -c 'import PyQt6' >/dev/null 2>&1; then
   exit 0
 fi
 
+# Installing user files checks for run0 but must never request elevation.
+# Exercise the full install on test hosts whose systemd predates run0.
+mkdir -p "$work_dir/tools"
+cat >"$work_dir/tools/run0" <<'STUB'
+#!/bin/sh
+: >"$HOME/elevation-attempted"
+exit 1
+STUB
+chmod +x "$work_dir/tools/run0"
+export PATH="$work_dir/tools:$PATH"
+
 HOME="$home_dir" XDG_DATA_HOME="$data_home" XDG_BIN_HOME="$bin_home" \
   bash "$repo_root/localai-tray/install.sh" >/dev/null
 [[ -f "$install_dir/backup_archive.py" && ! -L "$install_dir/backup_archive.py" ]]
@@ -34,4 +45,5 @@ HOME="$home_dir" XDG_DATA_HOME="$data_home" XDG_BIN_HOME="$bin_home" \
 [[ ! -e "$data_home/applications/localai.desktop" ]]
 [[ ! -e "$data_home/icons/hicolor/scalable/apps/localai.svg" ]]
 [[ ! -e "$bin_home/localai-tray" ]]
+[[ ! -e "$home_dir/elevation-attempted" ]]
 printf 'Tray helper install and uninstall tests passed.\n'
