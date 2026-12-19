@@ -779,8 +779,67 @@ rocm_access() {
   esac
 }
 
+gufo_unit_state() {
+  local scope="$1" unit="$2" load active
+  local -a args=()
+  [[ "$scope" == user ]] && args+=(--user)
+  read -r load active < <(
+    "$systemctl_bin" "${args[@]}" --no-ask-password show "$unit" \
+      -p LoadState -p ActiveState --value 2>/dev/null | paste -sd ' ' -
+  ) || { printf 'unknown\n'; return; }
+  if [[ -z "${load:-}" || "$load" == not-found ]]; then
+    printf 'not_installed\n'
+  else
+    printf '%s\n' "${active:-unknown}"
+  fi
+}
+
+gufo_mem_avail_gib() {
+  /usr/bin/awk '/^MemAvailable:/ { printf "%.1f", $2 / 1048576 }' /proc/meminfo 2>/dev/null || printf 'unknown'
+}
+
+control_gufo() {
+  local action="$1"
+  local sock_state
+  sock_state="$(gufo_unit_state system gufo-qwen4.socket)"
+  [[ "$sock_state" != not_installed ]] || die "Gufo service units are not installed."
+  if ! {
+    printf 'set --'
+    printf ' %q' "$systemctl_bin" "$action"
+    printf '\n'
+    cat <<'GUFO_SCRIPT'
+    systemctl_bin=$1 action=$2
+    case "$action" in
+      gufo-start)
+        "$systemctl_bin" --no-ask-password reset-failed gufo-qwen4.socket gufo-qwen4.service gufo-qwen4-engine.service || true
+        "$systemctl_bin" --no-ask-password start gufo-qwen4.socket
+        ;;
+      gufo-stop)
+        "$systemctl_bin" --no-ask-password stop gufo-qwen4.socket gufo-qwen4.service gufo-qwen4-engine.service
+        ;;
+      gufo-unload)
+        "$systemctl_bin" --no-ask-password stop gufo-qwen4.service gufo-qwen4-engine.service
+        ;;
+      gufo-reset)
+        "$systemctl_bin" --no-ask-password reset-failed gufo-qwen4.socket gufo-qwen4.service gufo-qwen4-engine.service || true
+        "$systemctl_bin" --no-ask-password restart gufo-qwen4.socket
+        ;;
+      *) exit 2 ;;
+    esac
+GUFO_SCRIPT
+  } | run_or_dry "$run0_bin" -i --pipe /usr/bin/bash -s; then
+    return 1
+  fi
+  if [[ "$dry_run" != 1 && ( "$action" == gufo-start || "$action" == gufo-reset ) ]]; then
+    if [[ "$(gufo_unit_state user localai-gufo.socket)" != not_installed ]]; then
+      "$systemctl_bin" --user --no-ask-password start localai-gufo.socket 2>/dev/null || true
+    fi
+  fi
+}
+
 status() {
   local backend tls socket endpoint tls_configured backend_health endpoint_health health_json=""
+  local gufo_socket gufo_engine gufo_relay gufo_mem gufo_json=""
   backend="$(backend_state)"
   tls="disabled"
   socket="disabled"
@@ -805,9 +864,19 @@ status() {
       printf 'localaictl: service-manager status is unavailable; unknown does not mean inactive. Try status --elevated from a terminal.\n' >&2
     fi
   fi
+  gufo_socket="$(gufo_unit_state system gufo-qwen4.socket)"
+  if [[ "$gufo_socket" != not_installed && "$gufo_socket" != unknown ]]; then
+    gufo_engine="$(gufo_unit_state system gufo-qwen4-engine.service)"
+    gufo_relay="$(gufo_unit_state user localai-gufo.socket)"
+    gufo_mem="$(gufo_mem_avail_gib)"
+    printf -v gufo_json ',"gufo_socket":"%s","gufo_engine":"%s","gufo_relay":"%s","gufo_mem_avail_gib":"%s"' \
+      "$gufo_socket" "$gufo_engine" "$gufo_relay" "$gufo_mem"
+  else
+    printf -v gufo_json ',"gufo_socket":"%s"' "$gufo_socket"
+  fi
   if [[ "$status_json" == 1 ]]; then
-    printf '{"backend":"%s","tls_compose":"%s","https_socket":"%s","tls_enabled":%s,"endpoint":"%s"%s}\n' \
-      "$backend" "$tls" "$socket" "$tls_configured" "$endpoint" "$health_json"
+    printf '{"backend":"%s","tls_compose":"%s","https_socket":"%s","tls_enabled":%s,"endpoint":"%s"%s%s}\n' \
+      "$backend" "$tls" "$socket" "$tls_configured" "$endpoint" "$gufo_json" "$health_json"
   else
     printf 'backend: %s\ntls-compose: %s\nhttps-socket: %s\nendpoint: %s\n' "$backend" "$tls" "$socket" "$endpoint"
     if [[ "$status_health" == 1 ]]; then
@@ -1603,7 +1672,13 @@ while [[ "$#" -gt 0 ]]; do
     rocm-on|rocm-off)
       [[ "$#" == 1 ]] || die "ROCm toggle accepts no arguments"
       [[ "$(rocm_access)" != unavailable ]] || die "The LocalAI-only ROCm policy is not installed."
-      run_or_dry "$run0_bin" --pipe /usr/sbin/setsebool localai_rocm_map "${1#rocm-}"
+      printf '/usr/sbin/setsebool localai_rocm_map %q\n' "${1#rocm-}" | run_or_dry "$run0_bin" -i --pipe /usr/bin/bash -s
+      exit $?
+      ;;
+    gufo-start|gufo-stop|gufo-unload|gufo-reset)
+      action="$1"
+      [[ "$#" == 1 ]] || die "$action accepts no arguments"
+      control_gufo "$action"
       exit $?
       ;;
     restart)

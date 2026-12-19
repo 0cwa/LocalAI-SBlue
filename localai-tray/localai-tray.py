@@ -18,6 +18,8 @@ from adapter import (
     display_state,
     doctor_summary,
     endpoint,
+    gufo_installed,
+    gufo_summary,
     has_unavailable_manager,
     log_terminal_args,
     LOG_TERMINALS,
@@ -72,7 +74,7 @@ class ServiceController(QObject):
             self._finish(False, None, "Unsupported LocalAI control action.")
             return False
         process.start(self.control, args)
-        self._timer.start(CONTROL_TIMEOUT_MS if operation in {"start", "stop", "restart", "rocm-on", "rocm-off"} else STATUS_TIMEOUT_MS)
+        self._timer.start(CONTROL_TIMEOUT_MS if operation in {"start", "stop", "restart", "rocm-on", "rocm-off", "gufo-start", "gufo-stop", "gufo-unload", "gufo-reset"} else STATUS_TIMEOUT_MS)
         return True
 
     def _finish(self, ok: bool, status: object, output: str) -> None:
@@ -159,6 +161,23 @@ class LocalAITray(QSystemTrayIcon):
         self._rocm_action = QAction("LocalAI ROCm access: unavailable", self)
         self._rocm_action.setEnabled(False)
         self._rocm_action.triggered.connect(self.toggle_rocm_access)
+        self._gufo_menu = QMenu("Gufo")
+        self._gufo_status_action = QAction("Gufo: checking…", self)
+        self._gufo_status_action.setEnabled(False)
+        self._gufo_start_action = QAction("Enable Gufo (on-demand)", self)
+        self._gufo_start_action.triggered.connect(lambda: self._run_gufo("gufo-start"))
+        self._gufo_unload_action = QAction("Unload Gufo model (free RAM)", self)
+        self._gufo_unload_action.triggered.connect(lambda: self._run_gufo("gufo-unload"))
+        self._gufo_stop_action = QAction("Stop Gufo", self)
+        self._gufo_stop_action.triggered.connect(lambda: self._run_gufo("gufo-stop"))
+        self._gufo_reset_action = QAction("Reset Gufo socket", self)
+        self._gufo_reset_action.triggered.connect(lambda: self._run_gufo("gufo-reset"))
+        self._gufo_menu.addAction(self._gufo_status_action)
+        self._gufo_menu.addSeparator()
+        self._gufo_menu.addAction(self._gufo_start_action)
+        self._gufo_menu.addAction(self._gufo_unload_action)
+        self._gufo_menu.addAction(self._gufo_stop_action)
+        self._gufo_menu.addAction(self._gufo_reset_action)
         self._quit_stop_action = QAction("Quit and stop LocalAI stack", self)
         self._quit_stop_action.triggered.connect(self.quit_and_stop)
         self._exit_action = QAction("Exit tray (leave services running)", self)
@@ -176,6 +195,7 @@ class LocalAITray(QSystemTrayIcon):
             "start": self._start_action,
             "stop": self._stop_action,
             "rocm": self._rocm_action,
+            "gufo": self._gufo_menu.menuAction(),
             "quit_stop": self._quit_stop_action,
             "exit": self._exit_action,
         }
@@ -218,6 +238,19 @@ class LocalAITray(QSystemTrayIcon):
             else:
                 self._manager_action.setVisible(False)
         self._status_action.setText(text)
+        gufo_present = status is not None and gufo_installed(status)
+        self._gufo_menu.menuAction().setVisible(gufo_present)
+        if gufo_present and status is not None:
+            gufo_text = f"Gufo: {gufo_summary(status)}"
+            sock = status.get("gufo_socket")
+            eng = status.get("gufo_engine")
+            busy = self._controller.busy
+            self._gufo_status_action.setText(gufo_text)
+            self._gufo_start_action.setEnabled(not busy and sock != "active")
+            self._gufo_unload_action.setEnabled(not busy and eng in ("active", "activating"))
+            self._gufo_stop_action.setEnabled(not busy and (sock in ("active", "failed") or eng in ("active", "activating", "failed")))
+            self._gufo_reset_action.setEnabled(not busy)
+            access_hint += f"\n{gufo_text}"
         self.setToolTip(f"LocalAI — {text}\n{endpoint_text}{access_hint}")
         self._start_action.setEnabled(not self._controller.busy and not reachable)
         self._stop_action.setEnabled(not self._controller.busy and status is not None)
@@ -226,6 +259,13 @@ class LocalAITray(QSystemTrayIcon):
         rocm = (status or {}).get("rocm_access", "unavailable")
         self._rocm_action.setText(f"LocalAI ROCm access: {rocm}")
         self._rocm_action.setEnabled(not self._controller.busy and rocm in ("on", "off"))
+
+    def _run_gufo(self, action: str) -> None:
+        if self._controller.run(action):
+            self._gufo_start_action.setEnabled(False)
+            self._gufo_unload_action.setEnabled(False)
+            self._gufo_stop_action.setEnabled(False)
+            self._gufo_reset_action.setEnabled(False)
 
     def toggle_rocm_access(self) -> None:
         state = (self._status or {}).get("rocm_access")

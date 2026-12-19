@@ -23,6 +23,7 @@ MENU_STRUCTURE = (
     "stop",
     None,
     "rocm",
+    "gufo",
     "quit_stop",
     "exit",
 )
@@ -53,7 +54,7 @@ _LOGS_WAIT_SCRIPT = (
 
 
 def command_args(action: str) -> list[str]:
-    allowed = {"start", "stop", "restart", "status", "doctor", "rocm-on", "rocm-off"}
+    allowed = {"start", "stop", "restart", "status", "doctor", "rocm-on", "rocm-off", "gufo-start", "gufo-stop", "gufo-unload", "gufo-reset"}
     if action not in allowed:
         raise ValueError(f"unsupported LocalAI action: {action}")
     return ["status", "--json", "--health"] if action == "status" else [action]
@@ -83,6 +84,11 @@ def parse_status(payload: str) -> dict[str, object]:
     rocm = value.get("rocm_access", "unavailable")
     if rocm in ("on", "off", "unavailable"):
         result["rocm_access"] = rocm
+    for key in ("gufo_socket", "gufo_engine", "gufo_relay"):
+        if key in value and isinstance(value[key], str):
+            result[key] = value[key]
+    if "gufo_mem_avail_gib" in value and isinstance(value["gufo_mem_avail_gib"], str):
+        result["gufo_mem_avail_gib"] = value["gufo_mem_avail_gib"]
     return result
 
 
@@ -208,3 +214,32 @@ def open_logs_after_confirmation(
         return False
     launch(component)
     return True
+
+
+def gufo_installed(status: dict[str, object]) -> bool:
+    return status.get("gufo_socket") not in (None, "not_installed", "unknown")
+
+
+def gufo_summary(status: dict[str, object]) -> str:
+    socket_state = str(status.get("gufo_socket", "not_installed"))
+    engine_state = str(status.get("gufo_engine", "unknown"))
+    if socket_state == "not_installed":
+        return "not installed"
+    if socket_state == "unknown":
+        return "unavailable"
+    if engine_state == "activating":
+        label = "loading…"
+    elif engine_state == "active":
+        label = "loaded"
+    elif engine_state == "failed":
+        label = "engine failed"
+    elif socket_state == "failed":
+        label = "socket failed"
+    elif socket_state == "active":
+        label = "listening (idle)"
+    else:
+        label = "stopped"
+    mem = status.get("gufo_mem_avail_gib")
+    if isinstance(mem, str) and mem and mem != "unknown":
+        return f"{label} · {mem} GiB free"
+    return label

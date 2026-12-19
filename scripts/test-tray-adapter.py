@@ -90,12 +90,12 @@ assert "localai.example.test" not in adapter.doctor_summary(
 # The visible menu is built directly from this headless-tested structure.
 assert adapter.MENU_STRUCTURE == (
     "status", "manager_help", None, "doctor", "open_endpoint", "copy_endpoint",
-    None, "backend_logs", "tls_logs", None, "start", "stop", None, "rocm", "quit_stop", "exit",
+    None, "backend_logs", "tls_logs", None, "start", "stop", None, "rocm", "gufo", "quit_stop", "exit",
 )
 menu_action_ids = {name: name for name in adapter.MENU_STRUCTURE if name is not None}
 assert adapter.menu_entries(menu_action_ids) == (
     "status", "manager_help", None, "doctor", "open_endpoint", "copy_endpoint",
-    None, "backend_logs", "tls_logs", None, "start", "stop", None, "rocm", "quit_stop", "exit",
+    None, "backend_logs", "tls_logs", None, "start", "stop", None, "rocm", "gufo", "quit_stop", "exit",
 )
 assert adapter.parse_start_requested([]) is False
 assert adapter.parse_start_requested(["--start"]) is True
@@ -158,5 +158,24 @@ for invalid_terminal, invalid_component in (("unknown", "backend"), ("konsole", 
         pass
     else:
         raise AssertionError("unsupported terminal or log component must be rejected")
+
+assert adapter.command_args("gufo-start") == ["gufo-start"]
+assert adapter.command_args("gufo-stop") == ["gufo-stop"]
+assert adapter.command_args("gufo-unload") == ["gufo-unload"]
+assert adapter.command_args("gufo-reset") == ["gufo-reset"]
+
+assert not adapter.gufo_installed(plain)
+assert not adapter.gufo_installed({"gufo_socket": "not_installed"})
+assert not adapter.gufo_installed({"gufo_socket": "unknown"})
+assert adapter.gufo_summary({"gufo_socket": "not_installed"}) == "not installed"
+
+gufo_idle = {"gufo_socket": "active", "gufo_engine": "inactive", "gufo_mem_avail_gib": "45.1"}
+assert adapter.gufo_installed(gufo_idle)
+assert adapter.gufo_summary(gufo_idle) == "listening (idle) · 45.1 GiB free"
+assert adapter.gufo_summary({"gufo_socket": "active", "gufo_engine": "activating"}) == "loading…"
+assert adapter.gufo_summary({"gufo_socket": "active", "gufo_engine": "active", "gufo_mem_avail_gib": "9.4"}) == "loaded · 9.4 GiB free"
+assert adapter.gufo_summary({"gufo_socket": "active", "gufo_engine": "failed"}) == "engine failed"
+assert adapter.gufo_summary({"gufo_socket": "failed", "gufo_engine": "inactive"}) == "socket failed"
+assert adapter.gufo_summary({"gufo_socket": "inactive", "gufo_engine": "inactive"}) == "stopped"
 
 print("tray adapter tests passed")
